@@ -8,6 +8,7 @@ use tiny_skia::Pixmap;
 const FBIOGET_VSCREENINFO: libc::c_ulong = 0x4600;
 const FBIOGET_FSCREENINFO: libc::c_ulong = 0x4602;
 const FBIOPAN_DISPLAY: libc::c_ulong = 0x4606;
+const FBIOBLANK: libc::c_ulong = 0x4611;
 
 #[repr(C)]
 #[derive(Default, Clone, Copy)]
@@ -125,6 +126,15 @@ impl Framebuffer {
             }
             if libc::ioctl(fd, FBIOGET_FSCREENINFO as _, &mut finfo) < 0 {
                 return Err("FBIOGET_FSCREENINFO failed".into());
+            }
+            // Ensure panel is unblanked when booting standalone recovery ramdisk.
+            let _ = libc::ioctl(fd, FBIOBLANK as _, 0 as libc::c_int);
+        }
+        // Light up begonia lm36273 backlight to ~65% so screen is visible immediately.
+        if let Ok(max_s) = std::fs::read_to_string("/sys/class/leds/lcd-backlight/max_brightness") {
+            if let Ok(max) = max_s.trim().parse::<u32>() {
+                let target = ((max * 65) / 100).max(1);
+                let _ = std::fs::write("/sys/class/leds/lcd-backlight/brightness", target.to_string());
             }
         }
 

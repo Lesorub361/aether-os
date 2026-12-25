@@ -50,7 +50,7 @@ jobs:
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             echo "version=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
           else
-            echo "version=0.2.0" >> "$GITHUB_OUTPUT"
+            echo "version=0.2.1" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Build Debian ARM64 package (.deb), Recovery binary & Flash Kit
@@ -75,14 +75,12 @@ jobs:
             dist/aether-os_*_arm64.deb
             dist/aether-recovery-arm64-musl
             dist/aether-os-begonia-flash-kit.tar.gz
-            target/release/aetherd
-            target/release/aether-shell
 
       - name: Publish GitHub Release on tag
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          name: "AetherOS ${{ github.ref_name }} + Aether Recovery (Redmi Note 8 Pro / begonia)"
+          name: "AetherOS ${{ github.ref_name }} + Bootable Aether Recovery (begonia)"
           body_path: FLASH_GUIDE_RU.md
           files: |
             dist/aether-os_*_arm64.deb
@@ -90,24 +88,52 @@ jobs:
             dist/aether-os-begonia-flash-kit.tar.gz
             previews/*.png
 
-  mirror-begonia-base-image:
-    if: startsWith(github.ref, 'refs/tags/v')
+  build-recovery-image:
     needs: build-arm64
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
-      - name: Download & verify official Droidian begonia fastboot image (1.61 GB)
-        env:
-          IMG_NAME: droidian-UNOFFICIAL-phosh-phone-xiaomi_begonia-api29-arm64-next_20261115.zip
-          IMG_SHA256: 42df741408b232ea6d13e4cc9d8086c7159cc7a5baf0f041ec1d53f5b90553de
-        run: |
-          curl -L --fail -o "${IMG_NAME}" "https://github.com/begonia-linux/droidian-xiaomi-begonia/releases/download/nightly/${IMG_NAME}"
-          echo "${IMG_SHA256}  ${IMG_NAME}" | sha256sum -c -
-          ls -lh "${IMG_NAME}"
-          sha256sum "${IMG_NAME}" > SHA256SUMS.txt
+      - uses: actions/checkout@v4
 
-      - name: Attach base fastboot image to GitHub Release
+      - name: Download built aether-recovery-arm64-musl
+        uses: actions/download-artifact@v4
+        with:
+          name: aether-os-begonia-arm64
+          path: dl
+
+      - name: Install recovery repack tools (busybox-static, cpio, python3, fonts)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y busybox-static cpio gzip python3 fonts-dejavu-core unzip curl file
+
+      - name: Extract begonia kernel boot.img & fetch mkbootimg tools
+        run: |
+          mkdir -p tools work
+          git clone --depth=1 --branch lineage-21.0 https://github.com/LineageOS/android_system_tools_mkbootimg.git tools/mkbootimg
+          curl -L --fail -o work/droidian.zip "https://github.com/Lesorub361/aether-os/releases/download/v0.2.0/droidian-UNOFFICIAL-phosh-phone-xiaomi_begonia-api29-arm64-next_20261115.zip"
+          unzip -j -o work/droidian.zip data/boot.img -d work/
+          rm -f work/droidian.zip
+          ls -lh work/boot.img
+
+      - name: Build bootable aether-recovery-begonia.img (<= 64 MB)
+        run: |
+          chmod +x begonia/scripts/build-recovery-img.sh
+          ./begonia/scripts/build-recovery-img.sh work/boot.img dl/dist/aether-recovery-arm64-musl dist/aether-recovery-begonia.img tools/mkbootimg/unpack_bootimg.py tools/mkbootimg/mkbootimg.py
+          sha256sum dist/aether-recovery-begonia.img > dist/aether-recovery-begonia.img.sha256
+          file dist/aether-recovery-begonia.img
+          ls -lh dist/
+
+      - name: Upload bootable recovery image artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aether-recovery-begonia-img
+          path: |
+            dist/aether-recovery-begonia.img
+            dist/aether-recovery-begonia.img.sha256
+
+      - name: Attach bootable recovery image to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            droidian-UNOFFICIAL-phosh-phone-xiaomi_begonia-api29-arm64-next_20261115.zip
-            SHA256SUMS.txt
+            dist/aether-recovery-begonia.img
+            dist/aether-recovery-begonia.img.sha256

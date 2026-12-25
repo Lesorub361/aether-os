@@ -47,11 +47,13 @@ pub struct FontPack {
 impl FontPack {
     pub fn load() -> Result<Self, String> {
         let regs = [
+            "/fonts/DejaVuSans.ttf",
             "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
             "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
             "/system/fonts/Roboto-Regular.ttf",
         ];
         let bolds = [
+            "/fonts/DejaVuSans-Bold.ttf",
             "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
             "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
             "/system/fonts/Roboto-Bold.ttf",
@@ -161,7 +163,7 @@ pub fn render(pm: &mut Pixmap, fonts: &FontPack, st: &RecoveryState) -> Vec<HitB
     draw_card(pm, 48.0, 122.0, SCREEN_W as f32 - 96.0, 174.0, 38.0, Color::from_rgba8(20, 26, 48, 205), Color::from_rgba8(255, 255, 255, 42));
     fill_grad(pm, 82.0, 156.0, 106.0, 106.0, 30.0, indigo, cyan);
     fonts.center(pm, "R", 135.0, 229.0, 58.0, txt, true);
-    fonts.text(pm, "Aether Recovery 0.1.0", 218.0, 200.0, 38.0, txt, true);
+    fonts.text(pm, "Aether Recovery 0.2.1", 218.0, 200.0, 38.0, txt, true);
     fonts.text(pm, &format!("Rust musl  •  {}", st.device_name), 218.0, 244.0, 24.0, sub, false);
     if st.screen != Screen::Home {
         draw_card(pm, SCREEN_W as f32 - 220.0, 168.0, 146.0, 78.0, 39.0, Color::from_rgba8(255, 255, 255, 24), Color::from_rgba8(255, 255, 255, 50));
