@@ -1,0 +1,24 @@
+[package]
+name = "aether-shell"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "aether-shell"
+path = "src/main.rs"
+
+[features]
+default = []
+wayland = ["dep:wayland-client", "dep:wayland-protocols-wlr", "dep:memmap2"]
+
+[dependencies]
+aether-proto = { path = "../aether-proto" }
+tiny-skia = "0.11"
+ab_glyph = "0.2"
+png = "0.17"
+serde_json = "1"
+
+wayland-client = { version = "0.31", optional = true }
+wayland-protocols-wlr = { version = "0.3", features = ["client"], optional = true }
+memmap2 = { version = "0.9", optional = true }

@@ -1,0 +1,13 @@
+[Unit]
+Description=AetherOS System Telemetry & Control Daemon (Rust)
+After=local-fs.target dbus.service NetworkManager.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/aetherd
+Restart=always
+RestartSec=2
+Environment=XDG_RUNTIME_DIR=/run/user/32011
+
+[Install]
+WantedBy=multi-user.target

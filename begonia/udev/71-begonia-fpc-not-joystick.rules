@@ -1,0 +1,2 @@
+# Do not classify the begonia fingerprint sensor virtual device as a joystick.
+ACTION=="add|change", KERNEL=="event*", ATTRS{name}=="uinput-fpc", ENV{ID_INPUT_JOYSTICK}="", ENV{ID_INPUT_KEY}="1"

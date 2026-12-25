@@ -1,0 +1,23 @@
+[Unit]
+Description=AetherOS Mobile Shell (Rust + wlr-layer-shell over phoc/wlroots-hwcomposer)
+After=systemd-user-sessions.service aetherd.service
+Conflicts=phosh.service
+
+[Service]
+Type=simple
+User=droidian
+PAMName=login
+TTYPath=/dev/tty7
+TTYReset=yes
+TTYVHangup=yes
+Environment=XDG_RUNTIME_DIR=/run/user/32011
+Environment=XDG_SESSION_TYPE=wayland
+Environment=WLR_BACKENDS=hwcomposer
+Environment=AETHER_SHELL=1
+ExecStartPre=+/usr/bin/chvt 7
+ExecStart=/usr/bin/phoc -E "/usr/local/bin/aether-shell --home"
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical.target
