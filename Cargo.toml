@@ -4,6 +4,7 @@ members = [
     "crates/aether-proto",
     "crates/aether-daemon",
     "crates/aether-shell",
+    "crates/aether-recovery",
 ]
 
 [workspace.package]

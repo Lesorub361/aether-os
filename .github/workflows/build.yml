@@ -19,23 +19,29 @@ jobs:
       - name: Install build & preview dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwayland-dev pkg-config fonts-dejavu-core fonts-noto-core dpkg-dev
+          sudo apt-get install -y libwayland-dev pkg-config fonts-dejavu-core fonts-noto-core dpkg-dev musl-tools
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-musl
 
       - uses: Swatinem/rust-cache@v2
 
       - name: Run unit tests
         run: cargo test --workspace
 
-      - name: Build release binaries (ARM64 + Wayland layer-shell)
+      - name: Build release binaries (ARM64 + Wayland + static musl Recovery)
         run: |
           cargo build --release -p aether-daemon
           cargo build --release -p aether-shell --features wayland
+          cargo build --release -p aether-recovery
+          cargo build --release -p aether-recovery --target aarch64-unknown-linux-musl
+          file target/aarch64-unknown-linux-musl/release/aether-recovery
 
-      - name: Render 1080x2340 UI previews
+      - name: Render 1080x2340 UI previews (OS + Recovery)
         run: |
           ./target/release/aether-shell --preview previews
+          ./target/release/aether-recovery --preview previews
           ls -lh previews/
 
       - name: Determine release version
@@ -44,28 +50,30 @@ jobs:
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             echo "version=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
           else
-            echo "version=0.1.1" >> "$GITHUB_OUTPUT"
+            echo "version=0.2.0" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build Debian ARM64 package (.deb) & Flash Kit
+      - name: Build Debian ARM64 package (.deb), Recovery binary & Flash Kit
         run: |
           chmod +x begonia/scripts/*.sh
           VER="${{ steps.ver.outputs.version }}"
           ./begonia/scripts/build-deb.sh "${VER}" target/release dist
+          cp target/aarch64-unknown-linux-musl/release/aether-recovery dist/aether-recovery-arm64-musl
           mkdir -p dist/aether-os-begonia-flash-kit/scripts
-          cp "dist/aether-os_${VER}_arm64.deb" dist/aether-os-begonia-flash-kit/
+          cp "dist/aether-os_${VER}_arm64.deb" dist/aether-recovery-arm64-musl dist/aether-os-begonia-flash-kit/
           cp begonia/scripts/flash-begonia.sh begonia/scripts/install-on-droidian.sh begonia/scripts/rollback-to-phosh.sh dist/aether-os-begonia-flash-kit/scripts/
           cp FLASH_GUIDE_RU.md dist/aether-os-begonia-flash-kit/
           tar -czf dist/aether-os-begonia-flash-kit.tar.gz -C dist aether-os-begonia-flash-kit
           ls -lh dist/
 
-      - name: Upload preview screenshots & flash kit
+      - name: Upload preview screenshots, recovery & flash kit
         uses: actions/upload-artifact@v4
         with:
           name: aether-os-begonia-arm64
           path: |
             previews/*.png
             dist/aether-os_*_arm64.deb
+            dist/aether-recovery-arm64-musl
             dist/aether-os-begonia-flash-kit.tar.gz
             target/release/aetherd
             target/release/aether-shell
@@ -74,10 +82,11 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          name: "AetherOS ${{ github.ref_name }} (Redmi Note 8 Pro / begonia)"
+          name: "AetherOS ${{ github.ref_name }} + Aether Recovery (Redmi Note 8 Pro / begonia)"
           body_path: FLASH_GUIDE_RU.md
           files: |
             dist/aether-os_*_arm64.deb
+            dist/aether-recovery-arm64-musl
             dist/aether-os-begonia-flash-kit.tar.gz
             previews/*.png
 

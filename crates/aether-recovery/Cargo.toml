@@ -1,0 +1,15 @@
+[package]
+name = "aether-recovery"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "aether-recovery"
+path = "src/main.rs"
+
+[dependencies]
+tiny-skia = "0.11"
+ab_glyph = "0.2"
+png = "0.17"
+libc = "0.2"
