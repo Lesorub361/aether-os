@@ -3,6 +3,7 @@ use tiny_skia::{Color, Pixmap};
 
 use crate::canvas;
 use crate::font::FontPack;
+use crate::icons;
 use crate::state::{HitAction, HitBox, Screen, ShellState};
 use crate::theme::{self, SCREEN_H, SCREEN_W};
 
@@ -64,20 +65,29 @@ fn draw_status_bar(pixmap: &mut Pixmap, fonts: &FontPack, state: &mut ShellState
         theme::with_alpha(bat_color, 0.30),
     );
     canvas::stroke_round_rect(pixmap, bat_x, bat_y, bat_w, bat_h, 14.0, 1.5, theme::glass_rim());
-    let bat_text = if snap.battery.charging {
-        format!("⚡{}%", snap.battery.percent)
+    let bat_text = format!("{}%", snap.battery.percent);
+    if snap.battery.charging {
+        icons::draw_lightning(pixmap, bat_x + 22.0, bat_y + bat_h * 0.5, 9.0, theme::accent_emerald());
+        fonts.draw_text_centered(
+            pixmap,
+            &bat_text,
+            bat_x + bat_w * 0.5 + 8.0,
+            bat_y + 29.0,
+            22.0,
+            theme::text_primary(),
+            true,
+        );
     } else {
-        format!("{}%", snap.battery.percent)
-    };
-    fonts.draw_text_centered(
-        pixmap,
-        &bat_text,
-        bat_x + bat_w * 0.5,
-        bat_y + 29.0,
-        22.0,
-        theme::text_primary(),
-        true,
-    );
+        fonts.draw_text_centered(
+            pixmap,
+            &bat_text,
+            bat_x + bat_w * 0.5,
+            bat_y + 29.0,
+            22.0,
+            theme::text_primary(),
+            true,
+        );
+    }
     rx = bat_x - 24.0;
 
     // Wi-Fi arc badge.
@@ -147,7 +157,7 @@ fn render_lock_screen(pixmap: &mut Pixmap, fonts: &FontPack, state: &mut ShellSt
         snap.battery.percent,
         soc_t,
         snap.metrics.ram_used_mb as f32 / 1024.0,
-        if snap.radios.waydroid_running { "APK ✓" } else { "Linux" }
+        if snap.radios.waydroid_running { "APK ON" } else { "Linux" }
     );
     canvas::draw_glass_card(pixmap, cx - 340.0, 640.0, 680.0, 68.0, 34.0, theme::glass_fill(), theme::glass_rim_soft());
     fonts.draw_text_centered(pixmap, &chip_txt, cx, 684.0, 25.0, theme::text_primary(), false);
@@ -308,16 +318,27 @@ fn render_home_screen(pixmap: &mut Pixmap, fonts: &FontPack, state: &mut ShellSt
     fonts.draw_text(pixmap, "ПРИЛОЖЕНИЯ • LINUX + APK", 62.0, 480.0, 22.0, theme::text_muted(), true);
     canvas::fill_round_rect(pixmap, w - 280.0, 444.0, 224.0, 52.0, 26.0, theme::glass_fill());
     canvas::stroke_round_rect(pixmap, w - 280.0, 444.0, 224.0, 52.0, 26.0, 1.4, theme::glass_rim_soft());
-    fonts.draw_text_centered(pixmap, "Панель ▾", w - 168.0, 479.0, 22.0, theme::text_secondary(), true);
+    fonts.draw_text(pixmap, "Панель", w - 232.0, 479.0, 22.0, theme::text_secondary(), true);
+    icons::draw_chevron_down(pixmap, w - 102.0, 470.0, 8.0, theme::text_secondary());
     push_hit(state, w - 280.0, 444.0, 224.0, 52.0, HitAction::OpenScreen(Screen::ControlCenter));
 
-    // 4×3 unified app grid.
+    // Search / AI quick bar (cleanly balances vertical layout on 1080×2340).
+    let sb_y = 532.0;
+    canvas::draw_glass_card(pixmap, 52.0, sb_y, w - 104.0, 86.0, 43.0, Color::from_rgba8(20, 26, 48, 165), theme::glass_rim_soft());
+    canvas::stroke_circle(pixmap, 108.0, sb_y + 41.0, 14.0, 3.0, theme::accent_cyan());
+    canvas::draw_line(pixmap, 118.0, sb_y + 51.0, 128.0, sb_y + 61.0, 3.0, theme::accent_cyan());
+    fonts.draw_text(pixmap, "Поиск Linux / APK и команд...", 152.0, sb_y + 52.0, 25.0, theme::text_muted(), false);
+    canvas::fill_round_rect(pixmap, w - 238.0, sb_y + 20.0, 154.0, 46.0, 23.0, theme::with_alpha(theme::accent_indigo(), 0.28));
+    fonts.draw_text_centered(pixmap, "RUST AI", w - 161.0, sb_y + 51.0, 18.0, theme::accent_cyan(), true);
+    push_hit(state, 52.0, sb_y, w - 104.0, 86.0, HitAction::LaunchApp("waydroid.com.example.quantum_ide".into()));
+
+    // 4×3 unified app grid with generous spacing.
     let cols = 4usize;
     let margin_x = 56.0;
     let gap_x = 30.0;
     let cell_w = (w - margin_x * 2.0 - gap_x * (cols - 1) as f32) / cols as f32;
-    let start_y = 548.0;
-    let row_h = 266.0;
+    let start_y = 682.0;
+    let row_h = 330.0;
 
     for (idx, app) in snap.apps.iter().take(12).enumerate() {
         let col = idx % cols;
@@ -332,14 +353,31 @@ fn render_home_screen(pixmap: &mut Pixmap, fonts: &FontPack, state: &mut ShellSt
         push_hit(state, cx - 95.0, cy - 10.0, 190.0, 225.0, action);
     }
 
+    // Quick system & Waydroid summary card above dock.
+    let ly = 1680.0;
+    canvas::draw_glass_card(pixmap, 52.0, ly, w - 104.0, 148.0, 38.0, Color::from_rgba8(20, 26, 48, 175), theme::glass_rim());
+    fonts.draw_text(pixmap, "СИСТЕМА BEGONIA • MT6785", 90.0, ly + 50.0, 20.0, theme::text_secondary(), true);
+    let sys_txt = format!(
+        "SoC {:.0}°C  •  LITTLE {} / BIG {} МГц  •  zRAM {} MB",
+        snap.metrics.soc_temp_c.unwrap_or(snap.battery.temp_c),
+        snap.metrics.little_freq_mhz.unwrap_or(0),
+        snap.metrics.big_freq_mhz.unwrap_or(0),
+        snap.metrics.zram_used_mb
+    );
+    fonts.draw_text(pixmap, &sys_txt, 90.0, ly + 100.0, 24.0, theme::text_primary(), true);
+    canvas::fill_round_rect(pixmap, w - 252.0, ly + 42.0, 166.0, 64.0, 32.0, theme::with_alpha(theme::accent_cyan(), 0.22));
+    canvas::stroke_round_rect(pixmap, w - 252.0, ly + 42.0, 166.0, 64.0, 32.0, 1.5, theme::accent_cyan());
+    fonts.draw_text_centered(pixmap, "Монитор", w - 169.0, ly + 83.0, 22.0, theme::accent_cyan(), true);
+    push_hit(state, 52.0, ly, w - 104.0, 148.0, HitAction::OpenScreen(Screen::Settings));
+
     // Legend strip summarizing our unified runtime.
-    let ly = 1882.0;
-    canvas::draw_glass_card(pixmap, 140.0, ly, w - 280.0, 68.0, 34.0, Color::from_rgba8(255, 255, 255, 14), theme::glass_rim_soft());
+    let leg_y = 1882.0;
+    canvas::draw_glass_card(pixmap, 140.0, leg_y, w - 280.0, 68.0, 34.0, Color::from_rgba8(255, 255, 255, 14), theme::glass_rim_soft());
     fonts.draw_text_centered(
         pixmap,
         "LNX = нативный Linux   •   APK = Waydroid   •   SYS = Rust",
         w * 0.5,
-        ly + 43.0,
+        leg_y + 43.0,
         21.0,
         theme::text_secondary(),
         false,
@@ -415,16 +453,15 @@ fn draw_app_icon(
     );
     canvas::stroke_round_rect(pixmap, x, y, size, size, size * 0.30, 1.8, Color::from_rgba8(255, 255, 255, 72));
 
-    // Monogram emblem inside icon (crisp across all locales).
-    let mono: String = app.name.chars().take(1).collect::<String>().to_uppercase();
-    fonts.draw_text_centered(
+    // Vector emblem inside icon (crisp across all locales, no duplicate letters).
+    icons::draw_app_vector_icon(
         pixmap,
-        &mono,
+        &app.id,
+        &app.name,
         cx,
-        y + size * 0.65,
-        size * 0.44,
+        y + size * 0.50,
+        size * 0.50,
         Color::from_rgba8(255, 255, 255, 248),
-        true,
     );
 
     // Subtle runtime micro-badge (APK / LNX / SYS).
@@ -473,9 +510,10 @@ fn render_control_center(pixmap: &mut Pixmap, fonts: &FontPack, state: &mut Shel
     fonts.draw_text_centered(pixmap, "Домой", w - 133.0, 173.0, 24.0, theme::text_primary(), true);
     push_hit(state, w - 210.0, 126.0, 154.0, 74.0, HitAction::OpenScreen(Screen::Home));
 
-    // 2×4 Quick Toggle Tiles.
-    let tiles: Vec<(&str, String, bool, Color, HitAction)> = vec![
+    // 2×4 Quick Toggle Tiles with crisp vector icons.
+    let tiles: Vec<(&str, &str, String, bool, Color, HitAction)> = vec![
         (
+            "wifi",
             "Wi-Fi",
             snap.radios.wifi_ssid.clone().unwrap_or_else(|| if snap.radios.wifi_enabled { "Вкл" } else { "Выкл" }.into()),
             snap.radios.wifi_enabled,
@@ -483,6 +521,7 @@ fn render_control_center(pixmap: &mut Pixmap, fonts: &FontPack, state: &mut Shel
             HitAction::ToggleWifi,
         ),
         (
+            "bt",
             "Bluetooth",
             if snap.radios.bluetooth_enabled { "Активен" } else { "Выкл" }.into(),
             snap.radios.bluetooth_enabled,
@@ -490,6 +529,7 @@ fn render_control_center(pixmap: &mut Pixmap, fonts: &FontPack, state: &mut Shel
             HitAction::ToggleBluetooth,
         ),
         (
+            "waydroid",
             "Waydroid",
             if snap.radios.waydroid_running { "Android ON" } else { "Остановлен" }.into(),
             snap.radios.waydroid_running,
@@ -497,6 +537,7 @@ fn render_control_center(pixmap: &mut Pixmap, fonts: &FontPack, state: &mut Shel
             HitAction::ToggleWaydroid,
         ),
         (
+            "ppm",
             "Профиль PPM",
             snap.perf_profile.label_ru().into(),
             snap.perf_profile == PerfProfile::Performance,
@@ -504,6 +545,7 @@ fn render_control_center(pixmap: &mut Pixmap, fonts: &FontPack, state: &mut Shel
             HitAction::CyclePerfProfile,
         ),
         (
+            "torch",
             "Фонарик",
             if snap.radios.torch_enabled { "Вкл" } else { "Выкл" }.into(),
             snap.radios.torch_enabled,
@@ -511,6 +553,7 @@ fn render_control_center(pixmap: &mut Pixmap, fonts: &FontPack, state: &mut Shel
             HitAction::ToggleTorch,
         ),
         (
+            "rotate",
             "Поворот",
             if snap.radios.rotation_locked { "Заблок." } else { "Авто" }.into(),
             snap.radios.rotation_locked,
@@ -518,6 +561,7 @@ fn render_control_center(pixmap: &mut Pixmap, fonts: &FontPack, state: &mut Shel
             HitAction::ToggleRotationLock,
         ),
         (
+            "airplane",
             "Авиарежим",
             if snap.radios.airplane_mode { "Вкл" } else { "Выкл" }.into(),
             snap.radios.airplane_mode,
@@ -525,6 +569,7 @@ fn render_control_center(pixmap: &mut Pixmap, fonts: &FontPack, state: &mut Shel
             HitAction::ToggleAirplane,
         ),
         (
+            "settings",
             "Настройки",
             "Система".into(),
             false,
@@ -539,7 +584,7 @@ fn render_control_center(pixmap: &mut Pixmap, fonts: &FontPack, state: &mut Shel
     let th = 166.0;
     let ty_start = 266.0;
 
-    for (i, (title, sub, active, accent, action)) in tiles.into_iter().enumerate() {
+    for (i, (icon_key, title, sub, active, accent, action)) in tiles.into_iter().enumerate() {
         let col = i % 2;
         let row = i / 2;
         let x = tx_start + col as f32 * (tw + gap);
@@ -555,7 +600,21 @@ fn render_control_center(pixmap: &mut Pixmap, fonts: &FontPack, state: &mut Shel
             theme::glass_rim()
         };
         canvas::draw_glass_card(pixmap, x, y, tw, th, 36.0, fill, rim);
-        canvas::fill_circle(pixmap, x + 56.0, y + 60.0, 24.0, if active { accent } else { Color::from_rgba8(255, 255, 255, 36) });
+        canvas::fill_circle(
+            pixmap,
+            x + 56.0,
+            y + 58.0,
+            26.0,
+            if active { accent } else { Color::from_rgba8(255, 255, 255, 28) },
+        );
+        icons::draw_tile_icon(
+            pixmap,
+            icon_key,
+            x + 56.0,
+            y + 58.0,
+            22.0,
+            if active { Color::from_rgba8(9, 13, 26, 245) } else { theme::text_primary() },
+        );
         fonts.draw_text(pixmap, title, x + 36.0, y + 114.0, 30.0, theme::text_primary(), true);
         fonts.draw_text(pixmap, &sub, x + 36.0, y + 146.0, 22.0, if active { accent } else { theme::text_secondary() }, false);
         push_hit(state, x, y, tw, th, action);
@@ -795,7 +854,7 @@ fn render_settings_screen(pixmap: &mut Pixmap, fonts: &FontPack, state: &mut She
     // System info rows.
     let iy = 1420.0;
     canvas::draw_glass_card(pixmap, cx, iy, cw, 336.0, 38.0, Color::from_rgba8(20, 26, 48, 175), theme::glass_rim());
-    fonts.draw_text(pixmap, "АРХИТЕКТУРА ОБОЛОЧКИ", cx + 38.0, iy + 52.0, 20.0, theme::text_muted(), true);
+    fonts.draw_text(pixmap, "АРХИТЕКТУРА ОБОЛОЧКИ", cx + 38.0, iy + 52.0, 20.0, theme::text_secondary(), true);
     let rows = [
         ("Оболочка", "aether-shell (Rust + tiny-skia)"),
         ("Демон", "aetherd (Unix socket IPC)"),
@@ -804,8 +863,8 @@ fn render_settings_screen(pixmap: &mut Pixmap, fonts: &FontPack, state: &mut She
     ];
     for (i, (k, v)) in rows.into_iter().enumerate() {
         let ry = iy + 106.0 + i as f32 * 64.0;
-        fonts.draw_text(pixmap, k, cx + 38.0, ry, 25.0, theme::text_secondary(), false);
-        fonts.draw_text_right(pixmap, v, cx + cw - 38.0, ry, 24.0, theme::text_primary(), true);
+        fonts.draw_text(pixmap, k, cx + 38.0, ry, 25.0, theme::text_primary(), false);
+        fonts.draw_text_right(pixmap, v, cx + cw - 38.0, ry, 24.0, theme::accent_cyan(), true);
         if i < 3 {
             canvas::draw_line(pixmap, cx + 38.0, ry + 20.0, cx + cw - 38.0, ry + 20.0, 1.0, Color::from_rgba8(255, 255, 255, 18));
         }

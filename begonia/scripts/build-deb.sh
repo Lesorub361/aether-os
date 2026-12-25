@@ -11,7 +11,8 @@ mkdir -p "${PKG_DIR}/DEBIAN" \
          "${PKG_DIR}/usr/local/bin" \
          "${PKG_DIR}/etc/systemd/system" \
          "${PKG_DIR}/etc/systemd/system/phosh.service.d" \
-         "${PKG_DIR}/etc/udev/rules.d"
+         "${PKG_DIR}/etc/udev/rules.d" \
+         "${PKG_DIR}/usr/share/aether-os/systemd"
 
 cp "${BIN_DIR}/aetherd" "${PKG_DIR}/usr/local/bin/aetherd"
 cp "${BIN_DIR}/aether-shell" "${PKG_DIR}/usr/local/bin/aether-shell"
@@ -20,6 +21,7 @@ chmod 0755 "${PKG_DIR}/usr/local/bin/aetherd" "${PKG_DIR}/usr/local/bin/aether-s
 cp begonia/systemd/aetherd.service "${PKG_DIR}/etc/systemd/system/"
 cp begonia/systemd/aether-session.service "${PKG_DIR}/etc/systemd/system/"
 cp begonia/systemd/60-chvt-before-start.conf "${PKG_DIR}/etc/systemd/system/phosh.service.d/"
+cp begonia/systemd/20-aether-hwc.conf "${PKG_DIR}/usr/share/aether-os/systemd/"
 cp begonia/udev/71-begonia-fpc-not-joystick.rules "${PKG_DIR}/etc/udev/rules.d/"
 
 cat > "${PKG_DIR}/DEBIAN/control" <<EOF
@@ -42,7 +44,7 @@ set -e
 udevadm control --reload-rules >/dev/null 2>&1 || true
 systemctl daemon-reload >/dev/null 2>&1 || true
 systemctl enable aetherd.service >/dev/null 2>&1 || true
-echo "AetherOS installed. Run /usr/local/bin/aether-shell --preview /tmp/aether to test."
+echo "AetherOS installed. Activate session with install-on-droidian.sh."
 EOF
 chmod 0755 "${PKG_DIR}/DEBIAN/postinst"
 

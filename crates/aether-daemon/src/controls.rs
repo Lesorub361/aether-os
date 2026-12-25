@@ -14,7 +14,16 @@ pub fn set_brightness(percent: u8) -> Result<String, String> {
             .unwrap_or(255)
             .max(1);
         let raw = ((pct as u32 * max) / 100).max(1);
-        if fs::write(dir.join("brightness"), raw.to_string()).is_ok() {
+        let bl_file = dir.join("brightness");
+        // lm36273 on Redmi Note 8 Pro (`begonia`) sometimes skips BL_ENABLE if level stays non-zero.
+        if fs::write(&bl_file, raw.to_string()).is_ok() {
+            let readback = fs::read_to_string(&bl_file)
+                .ok()
+                .and_then(|s| s.trim().parse::<u32>().ok());
+            if readback == Some(0) && raw > 0 {
+                let _ = fs::write(&bl_file, "0");
+                let _ = fs::write(&bl_file, raw.to_string());
+            }
             return Ok(format!("Яркость: {}%", pct));
         }
     }

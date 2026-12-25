@@ -1,5 +1,6 @@
 mod canvas;
 mod font;
+mod icons;
 mod ipc;
 mod render;
 mod state;

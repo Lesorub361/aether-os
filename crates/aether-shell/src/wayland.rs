@@ -34,7 +34,12 @@ struct WaylandApp {
     height: u32,
     pointer_x: f32,
     pointer_y: f32,
+    touch_start: Option<(f32, f32)>,
+    touch_last: Option<(f32, f32)>,
     pending_tap: Option<(f32, f32)>,
+    pending_swipe_up: bool,
+    pending_swipe_down: bool,
+    current_layer: zwlr_layer_shell_v1::Layer,
     fonts: FontPack,
     state: ShellState,
     daemon: DaemonClient,
@@ -81,6 +86,24 @@ impl WaylandApp {
         pool.destroy();
     }
 
+    fn sync_layer_for_screen(&mut self) {
+        // Home lives on Layer::Bottom so launched Linux & Waydroid apps render right on top!
+        // Lock, ControlCenter, and Settings rise to Layer::Top for full overlay control.
+        let desired = match self.state.screen {
+            Screen::Home => zwlr_layer_shell_v1::Layer::Bottom,
+            Screen::Lock | Screen::ControlCenter | Screen::Settings => {
+                zwlr_layer_shell_v1::Layer::Top
+            }
+        };
+        if desired != self.current_layer {
+            if let (Some(ls), Some(surface)) = (self.layer_surface.as_ref(), self.surface.as_ref()) {
+                ls.set_layer(desired);
+                surface.commit();
+            }
+            self.current_layer = desired;
+        }
+    }
+
     fn handle_tap(&mut self, ox: f32, oy: f32) {
         let sx = (ox / self.width.max(1) as f32) * SCREEN_W as f32;
         let sy = (oy / self.height.max(1) as f32) * SCREEN_H as f32;
@@ -88,6 +111,7 @@ impl WaylandApp {
             return;
         };
         crate::apply_action(&mut self.state, &self.daemon, action);
+        self.sync_layer_for_screen();
     }
 }
 
@@ -130,7 +154,15 @@ pub fn run_wayland(initial_screen: Screen) -> Result<(), String> {
         height: SCREEN_H,
         pointer_x: 0.0,
         pointer_y: 0.0,
+        touch_start: None,
+        touch_last: None,
         pending_tap: None,
+        pending_swipe_up: false,
+        pending_swipe_down: false,
+        current_layer: match initial_screen {
+            Screen::Home => zwlr_layer_shell_v1::Layer::Bottom,
+            _ => zwlr_layer_shell_v1::Layer::Top,
+        },
         fonts,
         state: ShellState::new(snapshot, initial_screen),
         daemon,
@@ -151,10 +183,11 @@ pub fn run_wayland(initial_screen: Screen) -> Result<(), String> {
         .ok_or_else(|| "zwlr_layer_shell_v1 unavailable (нужен wlroots/phoc/sway)".to_string())?;
 
     let surface = compositor.create_surface(&qh, ());
+    let initial_layer = app.current_layer;
     let layer_surface = layer_shell.get_layer_surface(
         &surface,
         None,
-        zwlr_layer_shell_v1::Layer::Top,
+        initial_layer,
         "aether-shell".to_string(),
         &qh,
         (),
@@ -177,6 +210,28 @@ pub fn run_wayland(initial_screen: Screen) -> Result<(), String> {
             .blocking_dispatch(&mut app)
             .map_err(|e| format!("Wayland dispatch error: {}", e))?;
 
+        if app.pending_swipe_up {
+            app.pending_swipe_up = false;
+            match app.state.screen {
+                Screen::Lock | Screen::ControlCenter | Screen::Settings => {
+                    app.state.toast = None;
+                    app.state.set_screen(Screen::Home);
+                }
+                Screen::Home => {
+                    app.state.toast = None;
+                    app.state.set_screen(Screen::ControlCenter);
+                }
+            }
+            app.sync_layer_for_screen();
+        }
+        if app.pending_swipe_down {
+            app.pending_swipe_down = false;
+            if app.state.screen == Screen::Home {
+                app.state.toast = None;
+                app.state.set_screen(Screen::ControlCenter);
+                app.sync_layer_for_screen();
+            }
+        }
         if let Some((tx, ty)) = app.pending_tap.take() {
             app.handle_tap(tx, ty);
         }
@@ -304,8 +359,30 @@ impl Dispatch<wl_touch::WlTouch, ()> for WaylandApp {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_touch::Event::Down { x, y, .. } = event {
-            state.pending_tap = Some((x as f32, y as f32));
+        match event {
+            wl_touch::Event::Down { x, y, .. } => {
+                let pt = (x as f32, y as f32);
+                state.touch_start = Some(pt);
+                state.touch_last = Some(pt);
+            }
+            wl_touch::Event::Motion { x, y, .. } => {
+                state.touch_last = Some((x as f32, y as f32));
+            }
+            wl_touch::Event::Up { .. } => {
+                if let (Some((sx, sy)), Some((ex, ey))) = (state.touch_start.take(), state.touch_last.take()) {
+                    let dy = ey - sy;
+                    let dx = ex - sx;
+                    let h = state.height.max(1) as f32;
+                    if dy < -h * 0.10 && dy.abs() > dx.abs() * 1.4 {
+                        state.pending_swipe_up = true;
+                    } else if sy < h * 0.18 && dy > h * 0.10 && dy.abs() > dx.abs() * 1.4 {
+                        state.pending_swipe_down = true;
+                    } else if (ex - sx).hypot(ey - sy) < 40.0 {
+                        state.pending_tap = Some((ex, ey));
+                    }
+                }
+            }
+            _ => {}
         }
     }
 }

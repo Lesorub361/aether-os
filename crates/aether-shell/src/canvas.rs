@@ -98,18 +98,18 @@ pub fn draw_glass_card(
     rim: Color,
 ) {
     fill_round_rect(pixmap, x, y, w, h, r, fill);
-    // Subtle top sheen.
+    // Very soft top sheen (no hard horizontal cut).
     fill_round_rect_gradient(
         pixmap,
-        x + 1.0,
-        y + 1.0,
-        w - 2.0,
-        (h * 0.48).min(90.0),
+        x + 1.5,
+        y + 1.5,
+        w - 3.0,
+        (h * 0.65).min(130.0),
         r,
-        Color::from_rgba8(255, 255, 255, 18),
+        Color::from_rgba8(255, 255, 255, 11),
         Color::from_rgba8(255, 255, 255, 0),
     );
-    stroke_round_rect(pixmap, x, y, w, h, r, 1.8, rim);
+    stroke_round_rect(pixmap, x, y, w, h, r, 1.5, rim);
 }
 
 pub fn draw_radial_glow(pixmap: &mut Pixmap, cx: f32, cy: f32, radius: f32, color: Color) {

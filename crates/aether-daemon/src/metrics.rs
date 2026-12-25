@@ -188,6 +188,11 @@ pub fn read_brightness_percent() -> Option<u8> {
 }
 
 pub fn find_backlight_dir() -> Option<std::path::PathBuf> {
+    // Redmi Note 8 Pro (`begonia`, lm36273) exposes backlight under /sys/class/leds/lcd-backlight.
+    let begonia_bl = Path::new("/sys/class/leds/lcd-backlight");
+    if begonia_bl.join("brightness").exists() {
+        return Some(begonia_bl.to_path_buf());
+    }
     let entries = fs::read_dir("/sys/class/backlight").ok()?;
     let mut dirs: Vec<std::path::PathBuf> = entries.flatten().map(|e| e.path()).collect();
     dirs.sort();
