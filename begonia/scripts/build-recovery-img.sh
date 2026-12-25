@@ -107,20 +107,23 @@ txt = open(info_path, "r", encoding="utf-8", errors="ignore").read()
 
 def find_val(pattern, default=None):
     m = re.search(pattern, txt)
-    return m.group(1).strip() if m else default
+    if not m:
+        return default
+    val = m.group(1).strip()
+    return val if val else default
 
-header_ver = find_val(r"header version:\s*(\d+)", "2")
-pagesize = find_val(r"page size:\s*(\d+)", "2048")
-base = find_val(r"base address:\s*(0x[0-9a-fA-F]+)", "0x40078000")
-kernel_offset = find_val(r"kernel load address:\s*(0x[0-9a-fA-F]+)", None)
-ramdisk_offset = find_val(r"ramdisk load address:\s*(0x[0-9a-fA-F]+)", None)
-second_offset = find_val(r"second bootloader load address:\s*(0x[0-9a-fA-F]+)", None)
-tags_offset = find_val(r"kernel tags load address:\s*(0x[0-9a-fA-F]+)", None)
-dtb_offset = find_val(r"dtb address:\s*(0x[0-9a-fA-F]+)", None)
-os_version = find_val(r"os version:\s*([0-9.]+)", None)
-os_patch = find_val(r"os patch level:\s*([0-9-]+)", None)
-cmdline = find_val(r"command line args:\s*(.*)", "")
-board = find_val(r"product name:\s*(.*)", "")
+header_ver = find_val(r"header version:[ \t]*(\d+)", "2")
+pagesize = find_val(r"page size:[ \t]*(\d+)", "2048")
+base = find_val(r"base address:[ \t]*(0x[0-9a-fA-F]+)", "0x40078000")
+kernel_offset = find_val(r"kernel load address:[ \t]*(0x[0-9a-fA-F]+)", None)
+ramdisk_offset = find_val(r"ramdisk load address:[ \t]*(0x[0-9a-fA-F]+)", None)
+second_offset = find_val(r"second bootloader load address:[ \t]*(0x[0-9a-fA-F]+)", None)
+tags_offset = find_val(r"kernel tags load address:[ \t]*(0x[0-9a-fA-F]+)", None)
+dtb_offset = find_val(r"dtb address:[ \t]*(0x[0-9a-fA-F]+)", None)
+os_version = find_val(r"os version:[ \t]*([0-9.]+)", None)
+os_patch = find_val(r"os patch level:[ \t]*([0-9-]+)", None)
+cmdline = find_val(r"command line args:[ \t]*([^\r\n]*)", "")
+board = find_val(r"product name:[ \t]*([^\r\n]*)", "")
 
 base_int = int(base, 16)
 def rel(abs_hex, fallback_hex):
@@ -169,10 +172,12 @@ if os_version:
     args += ["--os_version", os_version]
 if os_patch:
     args += ["--os_patch_level", os_patch]
-if board:
+if board and len(board.encode("utf-8")) <= 15:
     args += ["--board", board]
-# Ensure clean console/printk and selinux permissive for recovery ramdisk.
+# Ensure clean console/printk, rdinit=/init and selinux permissive for recovery ramdisk.
 clean_cmd = cmdline.strip()
+if "rdinit=" not in clean_cmd:
+    clean_cmd = (clean_cmd + " rdinit=/init").strip()
 if "androidboot.selinux=" not in clean_cmd:
     clean_cmd = (clean_cmd + " androidboot.selinux=permissive").strip()
 args += ["--cmdline", clean_cmd]
