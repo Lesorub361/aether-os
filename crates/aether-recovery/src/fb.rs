@@ -1,7 +1,10 @@
 //! Direct Linux framebuffer writer (`/dev/graphics/fb0` or `/dev/fb0`).
-//! Supports 32-bit RGBX/BGRA/ARGB and 16-bit RGB565 panels without EGL/Wayland.
+//! Supports 32-bit RGBX/BGRA/ARGB and 16-bit RGB565 panels with automatic
+//! `mmap` -> `pwrite` fallback for MediaTek/Android kernels that disallow fb0 mmap.
 
 use std::fs::OpenOptions;
+use std::io::Write;
+use std::os::unix::fs::FileExt;
 use std::os::unix::io::AsRawFd;
 use tiny_skia::Pixmap;
 
@@ -98,6 +101,8 @@ pub struct Framebuffer {
     file: std::fs::File,
     map: *mut u8,
     map_len: usize,
+    staging: Vec<u8>,
+    use_mmap: bool,
     pub width: u32,
     pub height: u32,
     stride: usize,
@@ -111,6 +116,7 @@ impl Framebuffer {
         let mut file_opt = None;
         for p in paths {
             if let Ok(f) = OpenOptions::new().read(true).write(true).open(p) {
+                eprintln!("[fb] opened {}", p);
                 file_opt = Some(f);
                 break;
             }
@@ -122,27 +128,35 @@ impl Framebuffer {
         let mut finfo = FbFixScreenInfo::default();
         unsafe {
             if libc::ioctl(fd, FBIOGET_VSCREENINFO as _, &mut vinfo) < 0 {
-                return Err("FBIOGET_VSCREENINFO failed".into());
+                return Err(format!("FBIOGET_VSCREENINFO failed: {}", std::io::Error::last_os_error()));
             }
             if libc::ioctl(fd, FBIOGET_FSCREENINFO as _, &mut finfo) < 0 {
-                return Err("FBIOGET_FSCREENINFO failed".into());
+                return Err(format!("FBIOGET_FSCREENINFO failed: {}", std::io::Error::last_os_error()));
             }
-            // Ensure panel is unblanked when booting standalone recovery ramdisk.
             let _ = libc::ioctl(fd, FBIOBLANK as _, 0 as libc::c_int);
         }
-        // Light up begonia lm36273 backlight to ~65% so screen is visible immediately.
+
+        // Light up begonia lm36273 backlight cleanly (`0 -> target` avoids skipped BL_ENABLE).
         if let Ok(max_s) = std::fs::read_to_string("/sys/class/leds/lcd-backlight/max_brightness") {
             if let Ok(max) = max_s.trim().parse::<u32>() {
-                let target = ((max * 65) / 100).max(1);
+                let target = ((max * 72) / 100).max(1);
+                let _ = std::fs::write("/sys/class/leds/lcd-backlight/brightness", "0");
                 let _ = std::fs::write("/sys/class/leds/lcd-backlight/brightness", target.to_string());
             }
         }
 
-        let map_len = (finfo.smem_len as usize)
-            .max((finfo.line_length as usize) * (vinfo.yres as usize));
-        if map_len == 0 || vinfo.xres == 0 || vinfo.yres == 0 {
+        let stride = finfo.line_length as usize;
+        let frame_len = stride.saturating_mul(vinfo.yres as usize);
+        let map_len = (finfo.smem_len as usize).max(frame_len);
+        if frame_len == 0 || vinfo.xres == 0 || vinfo.yres == 0 {
             return Err("Некорректные параметры framebuffer".into());
         }
+
+        eprintln!(
+            "[fb] {}x{} bpp={} stride={} smem={} r={} g={} b={} a={}",
+            vinfo.xres, vinfo.yres, vinfo.bits_per_pixel, stride, finfo.smem_len,
+            vinfo.red.offset, vinfo.green.offset, vinfo.blue.offset, vinfo.transp.offset
+        );
 
         let map = unsafe {
             libc::mmap(
@@ -154,17 +168,22 @@ impl Framebuffer {
                 0,
             )
         };
-        if map == libc::MAP_FAILED {
-            return Err("mmap framebuffer failed".into());
-        }
+        let (ptr, use_mmap) = if map == libc::MAP_FAILED {
+            eprintln!("[fb] mmap failed ({}), using pwrite fallback", std::io::Error::last_os_error());
+            (std::ptr::null_mut(), false)
+        } else {
+            (map as *mut u8, true)
+        };
 
         Ok(Self {
             file,
-            map: map as *mut u8,
+            map: ptr,
             map_len,
+            staging: if use_mmap { Vec::new() } else { vec![0u8; frame_len] },
+            use_mmap,
             width: vinfo.xres,
             height: vinfo.yres,
-            stride: finfo.line_length as usize,
+            stride,
             bpp: vinfo.bits_per_pixel,
             vinfo,
         })
@@ -176,12 +195,18 @@ impl Framebuffer {
         let src = pixmap.data();
         let dw = self.width;
         let dh = self.height;
-        let dst = unsafe { std::slice::from_raw_parts_mut(self.map, self.map_len) };
 
         let r_shift = self.vinfo.red.offset;
         let g_shift = self.vinfo.green.offset;
         let b_shift = self.vinfo.blue.offset;
         let a_shift = self.vinfo.transp.offset;
+        let has_alpha = self.vinfo.transp.length > 0;
+
+        let dst: &mut [u8] = if self.use_mmap {
+            unsafe { std::slice::from_raw_parts_mut(self.map, self.map_len) }
+        } else {
+            &mut self.staging
+        };
 
         for y in 0..dh {
             let sy = ((y as u64 * sh as u64) / dh as u64) as usize;
@@ -200,11 +225,7 @@ impl Framebuffer {
                             let val: u32 = ((r as u32) << r_shift)
                                 | ((g as u32) << g_shift)
                                 | ((b as u32) << b_shift)
-                                | if self.vinfo.transp.length > 0 {
-                                    0xFFu32 << a_shift
-                                } else {
-                                    0
-                                };
+                                | if has_alpha { 0xFFu32 << a_shift } else { 0 };
                             dst[di..di + 4].copy_from_slice(&val.to_ne_bytes());
                         }
                     }
@@ -222,6 +243,12 @@ impl Framebuffer {
             }
         }
 
+        if !self.use_mmap {
+            if self.file.write_all_at(&self.staging, 0).is_err() {
+                let _ = self.file.flush();
+            }
+        }
+
         unsafe {
             let _ = libc::ioctl(self.file.as_raw_fd(), FBIOPAN_DISPLAY as _, &self.vinfo);
         }
@@ -230,7 +257,7 @@ impl Framebuffer {
 
 impl Drop for Framebuffer {
     fn drop(&mut self) {
-        if !self.map.is_null() && self.map_len > 0 {
+        if self.use_mmap && !self.map.is_null() && self.map_len > 0 {
             unsafe {
                 libc::munmap(self.map as *mut libc::c_void, self.map_len);
             }
