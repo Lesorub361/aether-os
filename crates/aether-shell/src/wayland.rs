@@ -26,6 +26,8 @@ struct WaylandApp {
     shm: Option<wl_shm::WlShm>,
     layer_shell: Option<zwlr_layer_shell_v1::ZwlrLayerShellV1>,
     seat: Option<wl_seat::WlSeat>,
+    pointer: Option<wl_pointer::WlPointer>,
+    touch: Option<wl_touch::WlTouch>,
     surface: Option<wl_surface::WlSurface>,
     layer_surface: Option<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1>,
     configured: bool,
@@ -146,6 +148,8 @@ pub fn run_wayland(initial_screen: Screen) -> Result<(), String> {
         shm: None,
         layer_shell: None,
         seat: None,
+        pointer: None,
+        touch: None,
         surface: None,
         layer_surface: None,
         configured: false,
@@ -277,8 +281,6 @@ impl Dispatch<wl_registry::WlRegistry, ()> for WaylandApp {
                 }
                 "wl_seat" => {
                     let seat: wl_seat::WlSeat = registry.bind(name, version.min(5), qh, ());
-                    seat.get_pointer(qh, ());
-                    seat.get_touch(qh, ());
                     state.seat = Some(seat);
                 }
                 _ => {}
@@ -402,10 +404,39 @@ impl Dispatch<wl_buffer::WlBuffer, ()> for WaylandApp {
     }
 }
 
+impl Dispatch<wl_seat::WlSeat, ()> for WaylandApp {
+    fn event(
+        state: &mut Self,
+        seat: &wl_seat::WlSeat,
+        event: wl_seat::Event,
+        _: &(),
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if let wl_seat::Event::Capabilities { capabilities } = event {
+            if let wayland_client::WEnum::Value(caps) = capabilities {
+                if caps.contains(wl_seat::Capability::Pointer) && state.pointer.is_none() {
+                    state.pointer = Some(seat.get_pointer(qh, ()));
+                } else if !caps.contains(wl_seat::Capability::Pointer) {
+                    if let Some(p) = state.pointer.take() {
+                        p.release();
+                    }
+                }
+                if caps.contains(wl_seat::Capability::Touch) && state.touch.is_none() {
+                    state.touch = Some(seat.get_touch(qh, ()));
+                } else if !caps.contains(wl_seat::Capability::Touch) {
+                    if let Some(t) = state.touch.take() {
+                        t.release();
+                    }
+                }
+            }
+        }
+    }
+}
+
 wayland_client::delegate_noop!(WaylandApp: ignore wl_compositor::WlCompositor);
 wayland_client::delegate_noop!(WaylandApp: ignore wl_shm::WlShm);
 wayland_client::delegate_noop!(WaylandApp: ignore wl_shm_pool::WlShmPool);
 wayland_client::delegate_noop!(WaylandApp: ignore wl_surface::WlSurface);
-wayland_client::delegate_noop!(WaylandApp: ignore wl_seat::WlSeat);
 wayland_client::delegate_noop!(WaylandApp: ignore wl_output::WlOutput);
 wayland_client::delegate_noop!(WaylandApp: ignore zwlr_layer_shell_v1::ZwlrLayerShellV1);
